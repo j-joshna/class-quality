@@ -7,12 +7,13 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import tempfile
 import time
 from pathlib import Path
 
 from core import rubric
 
-CACHE_DIR = Path(os.environ.get("CLS_CACHE_DIR", "/tmp/cls_cache"))
+CACHE_DIR = Path(os.environ.get("CLS_CACHE_DIR") or Path(tempfile.gettempdir()) / "cls_cache")
 
 # Keys allowed in a cached result. Anything else (e.g. transcript text) is dropped.
 ALLOWED_KEYS = {"judge", "score", "setup", "asr", "media", "elapsed_s", "pipeline_version",
@@ -20,7 +21,7 @@ ALLOWED_KEYS = {"judge", "score", "setup", "asr", "media", "elapsed_s", "pipelin
 
 
 def make_key(video_sha: str | None, vtt_sha: str | None) -> str:
-    return f"{video_sha or '-'}|{vtt_sha or '-'}|{rubric.PIPELINE_VERSION}"
+    return f"{video_sha or '-'}|{vtt_sha or '-'}|{rubric.PIPELINE_VERSION}|{rubric.config_hash()}"
 
 
 def _path(key: str) -> Path:

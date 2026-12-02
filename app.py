@@ -6,6 +6,7 @@ Poor / Average / Good / Excellent with timestamped evidence and a setup check.
 from __future__ import annotations
 
 import hmac
+import os
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -14,7 +15,7 @@ import streamlit as st
 from core import cache, rubric
 from core.asr import ASRError, ASRRateLimited, transcribe
 from core.ingest import IngestError, cleanup, download_link, new_workdir, save_upload, sha256_bytes
-from core.judge import JudgeError, RateLimited, run_judge
+from core.judge import JudgeError, RateLimited, get_secret, run_judge
 from core.media import MediaError, extract_audio_chunks, map_keyframes, probe
 from core.scoring import SETUP_STUB, score_class
 from core.setup_check import analyse_frame, assess_setup, load_reference, quality_complaints
@@ -34,11 +35,17 @@ def _secret(name: str) -> str | None:
 
 
 def password_gate() -> bool:
-    expected = _secret("APP_PASSWORD")
-    if not expected or st.session_state.get("authed"):
+    """Fail closed: if APP_PASSWORD is not configured, nobody gets in."""
+    expected = _secret("APP_PASSWORD") or os.environ.get("APP_PASSWORD")
+    if not expected:
+        st.error("APP_PASSWORD is not configured. Add it to the app's secrets.")
+        return False
+    if st.session_state.get("authed"):
         return True
-    entered = st.text_input("Password", type="password")
-    if entered:
+    with st.form("login"):
+        entered = st.text_input("Password", type="password")
+        ok = st.form_submit_button("Enter")
+    if ok:
         if hmac.compare_digest(entered.encode(), str(expected).encode()):
             st.session_state.authed = True
             st.rerun()
@@ -72,7 +79,7 @@ def analyse(video_upload, video_link: str, vtt_bytes: bytes | None, status) -> d
                 path, video_sha, _ = save_upload(video_upload, workdir)
             else:
                 path, video_sha, _ = download_link(video_link, workdir)
-            timings["ingest"] = round(time.time() - t0, 1)
+            timings["save_or_download"] = round(time.time() - t0, 1)
 
         key = cache.make_key(video_sha, vtt_sha)
         hit = cache.get(key)
@@ -86,7 +93,10 @@ def analyse(video_upload, video_link: str, vtt_bytes: bytes | None, status) -> d
 
         def frames_job():
             if info and info["has_video"]:
-                return map_keyframes(path, info["duration_s"], analyse_frame)
+                t = time.time()
+                out = map_keyframes(path, info["duration_s"], analyse_frame)
+                timings["frames"] = round(time.time() - t, 1)
+                return out
             return []
 
         def transcript_job():
@@ -96,7 +106,9 @@ def analyse(video_upload, video_link: str, vtt_bytes: bytes | None, status) -> d
                 t = time.time()
                 chunks = extract_audio_chunks(path, workdir / "audio", info["duration_s"])
                 timings["audio_extract"] = round(time.time() - t, 1)
+                t = time.time()
                 segs, asr_summary = transcribe(chunks)
+                timings["transcription"] = round(time.time() - t, 1)
                 return segs, asr_summary, "groq"
             return [], None, "none"
 
@@ -112,7 +124,6 @@ def analyse(video_upload, video_link: str, vtt_bytes: bytes | None, status) -> d
             except (ASRError, MediaError) as e:
                 warnings.append(f"Transcription failed ({e}). Showing setup-only result at Low confidence.")
             frames = f_frames.result()
-        timings["frames_and_transcript"] = round(time.time() - t, 1)
 
         status.write("Checking camera, background and lighting…")
         setup = assess_setup(frames, load_reference(), asr_summary, quality_complaints(segments),
@@ -131,18 +142,25 @@ def analyse(video_upload, video_link: str, vtt_bytes: bytes | None, status) -> d
                 warnings.append(f"Teaching assessment failed ({e}). Showing setup-only result at Low confidence.")
             timings["judge"] = round(time.time() - t, 1)
         elif not warnings:
-            warnings.append("No speech or transcript available; teaching not assessed.")
+            if info and not info["has_audio"] and not vtt_bytes:
+                warnings.append("This recording has no audio track, so teaching can't be assessed. "
+                                "Upload its .vtt transcript to assess teaching.")
+            else:
+                warnings.append("No speech found in the transcript; teaching not assessed.")
 
         low_q = bool(judged and judged["transcript_stats"].get("low_confidence_share", 0) > 0.2)
-        scored = score_class(judged["criteria"] if judged else {}, setup, transcript_low_quality=low_q)
+        calib = rubric.calibration_for(judged["model_id"] if judged else None,
+                                       get_secret("GEMINI_LITE_MODEL", rubric.DEFAULT_LITE_MODEL))
+        scored = score_class(judged["criteria"] if judged else {}, setup, transcript_low_quality=low_q, calib=calib)
+        timings["total"] = round(time.time() - t0, 1)
         result = {
             "judge": judged, "score": scored, "setup": setup, "asr": asr_summary, "media": info,
             "input": {"video": path is not None, "transcript": transcript_src},
             "timings": timings, "warnings": warnings,
             "elapsed_s": round(time.time() - t0, 1), "pipeline_version": rubric.PIPELINE_VERSION,
         }
-        # Don't cache results caused by temporary failures (rate limits) so a retry can succeed.
-        if not warnings:
+        # Cache only complete results from the main model; failures and fallbacks are retried next time.
+        if not warnings and scored["label"] and judged and judged.get("model_tier") == "primary":
             cache.put(key, result)
         return result
     finally:
@@ -160,13 +178,13 @@ def render_evidence(ev: dict) -> None:
 def render_setup(setup: dict, weight: float) -> None:
     status = setup.get("status", "not_assessed")
     score = f"{setup['score']:.0f}/5" if setup.get("score") is not None else "N/A"
-    with st.expander(f"Camera, background & lighting — {score} {SETUP_ICONS[status]} (weight {weight:.0%})",
+    with st.expander(f"Camera, background & lighting — {score} {SETUP_ICONS[status]} (display only, not in label)",
                      expanded=status in ("moderate", "severe")):
         if setup.get("note"):
             st.caption(setup["note"])
         for i in setup.get("issues", []):
             times = f" At: {', '.join(i['times'])}" if i.get("times") else ""
-            (st.error if i["severity"] == "severe" else st.warning)(i["text"] + times)
+            {"severe": st.error, "moderate": st.warning}.get(i["severity"], st.info)(i["text"] + times)
         if status == "ok":
             st.success("No setup problems found.")
         m = setup.get("metrics", {})
@@ -185,14 +203,14 @@ def render_result(res: dict) -> None:
         c1.markdown(f"<div style='font-size:2.4rem;font-weight:700;color:{LABEL_COLOURS[label]}'>{label}</div>",
                     unsafe_allow_html=True)
     else:
-        c1.markdown("### Unable to classify")
+        c1.markdown(f"### {sc.get('not_assessed_message') or 'Teaching not assessed — try again'}")
     c2.metric("Weighted score (1–5)", sc["weighted_score"] if sc["weighted_score"] is not None else "—")
     c3.metric("Confidence", sc["confidence"])
 
-    st.markdown(f"**Score-based label:** {sc['base_label'] or '—'} · **Setup:** "
-                f"{SETUP_ICONS[sc['setup_status']]} {sc['setup_status'].replace('_', ' ')} → **Final:** {label or '—'}")
-    if sc["setup_adjustment"]:
-        st.warning(sc["setup_adjustment"])
+    st.markdown(f"**Setup (advisory, not scored):** {SETUP_ICONS[sc['setup_status']]} "
+                f"{sc['setup_status'].replace('_', ' ')}")
+    if sc.get("calibration_note"):
+        st.info(sc["calibration_note"])
     if sc["confidence_reasons"]:
         st.caption("Confidence notes: " + " ".join(sc["confidence_reasons"]))
     if jd:
@@ -204,12 +222,13 @@ def render_result(res: dict) -> None:
     st.subheader("Criteria")
     for c in rubric.CRITERIA:
         if c.source == "local":
-            render_setup(setup, c.weight)
+            render_setup(setup, rubric.weight(c.id))
             continue
         cr = (jd or {}).get("criteria", {}).get(c.id) or {"score": None, "na_reason": "No transcript.",
                                                           "rationale": "", "evidence": []}
         head = f"{cr['score']}/5" if cr["score"] is not None else "N/A"
-        with st.expander(f"{c.name} — {head} (weight {c.weight:.0%})", expanded=cr["score"] is not None):
+        w = sc.get("weights_used", {}).get(c.id)
+        with st.expander(f"{c.name} — {head}" + (f" (weight {w:.0%})" if w else ""), expanded=cr["score"] is not None):
             if cr["score"] is None:
                 st.caption(f"N/A: {cr['na_reason']}")
             if cr.get("capped"):
@@ -226,8 +245,19 @@ def render_result(res: dict) -> None:
 
     with st.expander("Details"):
         src = res.get("input", {})
-        st.write(f"Time: {res['elapsed_s']} s · Stages: {res.get('timings', {})} · Pipeline v{res['pipeline_version']}"
-                 + (" · from cache" if res.get("from_cache") else ""))
+        tm = res.get("timings", {})
+        order = [("save_or_download", "Save/download upload"), ("audio_extract", "Audio extract"),
+                 ("transcription", "Transcription (Groq)"), ("frames", "Keyframes + setup"),
+                 ("judge", "Judge (LLM)"), ("total", "Total")]
+        st.markdown("| Stage | Seconds |\n|---|---|\n" + "\n".join(
+            f"| {name} | {tm[k] if k in tm else '—'} |" for k, name in order))
+        st.caption("Audio extract/transcription and keyframes run in parallel, so stages overlap. "
+                   "Browser upload time happens before the app receives the file and is not included."
+                   + (" Result from cache." if res.get("from_cache") else ""))
+        st.write(f"Pipeline v{res['pipeline_version']} · Cut-offs {sc.get('thresholds')} from "
+                 f"{sc.get('calibration_file') or 'defaults'} · Weights used {sc.get('weights_used')}")
+        if jd and jd.get("attempts"):
+            st.write("Judge attempts: " + " → ".join(jd["attempts"]))
         st.write(f"Transcript source: {src.get('transcript', '—')}")
         if res.get("asr"):
             a = res["asr"]

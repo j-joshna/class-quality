@@ -8,12 +8,13 @@ from __future__ import annotations
 import json
 import os
 import re
+import time
 import unicodedata
 from pathlib import Path
 from string import Template
 
-from openai import (APIConnectionError, APIStatusError, BadRequestError, OpenAI,
-                    RateLimitError)
+from openai import (APIConnectionError, APIStatusError, APITimeoutError, BadRequestError,
+                    InternalServerError, OpenAI, RateLimitError)
 
 from core import rubric
 from core.transcript import (Segment, compact_transcript, fmt_ts, malayalam_ratio,
@@ -25,9 +26,12 @@ SCHEMA_PATH = ROOT / "prompts" / "judge_schema.json"
 
 GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
 GROQ_BASE_URL = "https://api.groq.com/openai/v1"
-DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
-DEFAULT_GROQ_MODEL = "llama-3.3-70b-versatile"
 MAX_TOKENS = 4000
+RETRYABLE = (InternalServerError, APITimeoutError, APIConnectionError)  # 5xx incl. 503, timeouts
+
+# Injectable for tests.
+_sleep = time.sleep
+_now = time.monotonic
 
 
 class JudgeError(Exception):
@@ -119,12 +123,12 @@ def _parse_json(text: str) -> dict:
         raise JudgeError(f"Model returned invalid JSON: {e}") from e
 
 
-def _chat(client: OpenAI, model: str, prompt: str, attempts: list[dict]) -> str:
+def _chat(client: OpenAI, model: str, prompt: str, attempts: list[dict], max_tokens: int = MAX_TOKENS) -> str:
     """Try each set of extra arguments in order; move to the next if the API rejects it
     (e.g. a model that doesn't support json_schema or reasoning_effort)."""
     last_err = None
     for extra in attempts:
-        kwargs = {"model": model, "temperature": 0, "max_tokens": MAX_TOKENS,
+        kwargs = {"model": model, "temperature": 0, "max_tokens": max_tokens,
                   "messages": [{"role": "user", "content": prompt}], **extra}
         try:
             resp = client.chat.completions.create(**kwargs)
@@ -135,30 +139,71 @@ def _chat(client: OpenAI, model: str, prompt: str, attempts: list[dict]) -> str:
     raise JudgeError(f"Model rejected the request: {last_err}")
 
 
-def _call_gemini(prompt: str) -> tuple[dict, str]:
-    key = get_secret("GEMINI_API_KEY")
-    if not key:
-        raise JudgeError("GEMINI_API_KEY is not set.")
-    model = get_secret("GEMINI_MODEL", DEFAULT_GEMINI_MODEL)
-    client = OpenAI(api_key=key, base_url=GEMINI_BASE_URL, timeout=120, max_retries=1)
-    schema = {"type": "json_schema", "json_schema": {"name": "class_assessment", "schema": _schema()}}
-    attempts = [
-        {"response_format": schema, "reasoning_effort": "low"},
-        {"response_format": {"type": "json_object"}, "reasoning_effort": "low"},
-        {"response_format": {"type": "json_object"}},
-        {},
+def model_chain() -> list[dict]:
+    """Main Gemini model (retried) -> Gemini lite -> Groq. Model ids come from secrets."""
+    return [
+        {"tier": "primary", "provider": "gemini", "model": get_secret("GEMINI_MODEL", rubric.DEFAULT_GEMINI_MODEL)},
+        {"tier": "lite", "provider": "gemini", "model": get_secret("GEMINI_LITE_MODEL", rubric.DEFAULT_LITE_MODEL)},
+        {"tier": "groq", "provider": "groq", "model": get_secret("GROQ_LLM_MODEL", rubric.DEFAULT_GROQ_LLM_MODEL)},
     ]
-    return _parse_json(_chat(client, model, prompt, attempts)), f"Gemini ({model})"
 
 
-def _call_groq(prompt: str) -> tuple[dict, str]:
+def _call_model(provider: str, model: str, prompt: str, timeout: float) -> dict:
+    """One request (plus format downgrades on 400). Raises openai errors or JudgeError."""
+    if provider == "gemini":
+        key = get_secret("GEMINI_API_KEY")
+        if not key:
+            raise JudgeError("GEMINI_API_KEY is not set.")
+        client = OpenAI(api_key=key, base_url=GEMINI_BASE_URL, timeout=timeout, max_retries=0)
+        schema = {"type": "json_schema", "json_schema": {"name": "class_assessment", "schema": _schema()}}
+        attempts = [{"response_format": schema, "reasoning_effort": "low"},
+                    {"response_format": {"type": "json_object"}, "reasoning_effort": "low"},
+                    {"response_format": {"type": "json_object"}}, {}]
+        return _parse_json(_chat(client, model, prompt, attempts))
     key = get_secret("GROQ_API_KEY")
     if not key:
         raise JudgeError("GROQ_API_KEY is not set.")
-    model = get_secret("GROQ_LLM_MODEL", DEFAULT_GROQ_MODEL)
-    client = OpenAI(api_key=key, base_url=GROQ_BASE_URL, timeout=120, max_retries=1)
-    attempts = [{"response_format": {"type": "json_object"}}, {}]
-    return _parse_json(_chat(client, model, prompt, attempts)), f"Groq ({model})"
+    client = OpenAI(api_key=key, base_url=GROQ_BASE_URL, timeout=timeout, max_retries=0)
+    attempts = [{"response_format": {"type": "json_object"}, "reasoning_effort": "low"},
+                {"response_format": {"type": "json_object"}}, {}]
+    return _parse_json(_chat(client, model, prompt, attempts, max_tokens=rubric.GROQ_MAX_TOKENS))
+
+
+def _short(e: Exception) -> str:
+    code = getattr(e, "status_code", None)
+    return f"{type(e).__name__}{f' {code}' if code else ''}: {str(e)[:120]}"
+
+
+def _try_model(step: dict, prompt: str, retries: bool, log: list) -> dict | None:
+    """Primary: retries on 5xx/timeout with backoff, all within PRIMARY_BUDGET_S.
+    Fallbacks: one attempt of at most FALLBACK_TIMEOUT_S. Returns parsed JSON or None."""
+    budget = rubric.PRIMARY_BUDGET_S if retries else rubric.FALLBACK_TIMEOUT_S
+    deadline = _now() + budget
+    waits = (0,) + (tuple(rubric.RETRY_BACKOFF_S) if retries else ())
+    for wait in waits:
+        if wait:
+            if _now() + wait + rubric.MIN_ATTEMPT_S > deadline:
+                log.append(f"{step['model']}: no time left for another retry")
+                break
+            _sleep(wait)
+        remaining = deadline - _now()
+        if remaining < rubric.MIN_ATTEMPT_S and wait:
+            break
+        t = _now()
+        try:
+            out = _call_model(step["provider"], step["model"], prompt, timeout=max(remaining, rubric.MIN_ATTEMPT_S))
+            log.append(f"{step['model']}: ok in {_now() - t:.0f} s")
+            return out
+        except RateLimitError as e:  # quota: waiting 10-30 s rarely helps -> fall back now
+            log.append(f"{step['model']}: rate limited ({_short(e)})")
+            return None
+        except RETRYABLE as e:
+            log.append(f"{step['model']}: {_short(e)}")
+            continue
+        except (JudgeError, APIStatusError) as e:  # bad output / other API error: don't retry
+            log.append(f"{step['model']}: {_short(e)}")
+            return None
+    return None
 
 
 # --- quote verification -------------------------------------------------------
@@ -315,37 +360,35 @@ def verify(result: dict, segments: list[Segment]) -> dict:
 
 
 # --- entry point --------------------------------------------------------------
-def run_judge(segments: list[Segment]) -> dict:
-    """Gemini first; on rate limit, Groq with a compacted transcript.
-    Raises RateLimited if both are rate limited, JudgeError on other failures."""
+def run_judge(segments: list[Segment], chain: list[dict] | None = None, allow_fallback: bool = True) -> dict:
+    """Score with the main model (retries within ~90 s), then lite, then Groq.
+    chain: override the model list (calibrate.py passes a single model, no fallback).
+    Raises RateLimited / JudgeError if every model fails."""
     if not segments:
         raise JudgeError("Empty transcript.")
-    notes = []
-    raw = None
-    gemini_rate_limited = False
-    try:
-        prompt, stats, compacted = build_prompt(segments, rubric.GEMINI_MAX_TRANSCRIPT_CHARS)
-        raw, model = _call_gemini(prompt)
-    except RateLimitError:
-        gemini_rate_limited = True
-        notes.append("Gemini rate limited; used Groq fallback with a shortened transcript.")
-    except (JudgeError, APIStatusError, APIConnectionError) as e:
-        notes.append(f"Gemini failed ({str(e)[:150]}); used Groq fallback with a shortened transcript.")
-
-    if raw is None:
-        try:
-            prompt, stats, compacted = build_prompt(segments, rubric.GROQ_MAX_TRANSCRIPT_CHARS)
-            raw, model = _call_groq(prompt)
-        except RateLimitError as e:
-            raise RateLimited("Rate limited on Gemini and Groq. Try again later." if gemini_rate_limited
-                              else "Groq rate limited and Gemini failed. Try again later.") from e
-        except (APIStatusError, APIConnectionError) as e:
-            raise JudgeError(f"{notes[-1]} Groq fallback also failed: {str(e)[:200]}") from e
-        except JudgeError as e:
-            raise JudgeError(f"{notes[-1]} Groq fallback also failed: {e}") from e
-    out = verify(raw, segments)
-    public_stats = {**stats, "speakers": [
-        {"speaker": "Speaker 1 (likely tutor)" if i == 0 else f"Speaker {i + 1}", "word_share": sp["word_share"]}
-        for i, sp in enumerate(stats.get("speakers", []))]}
-    out.update(model_used=model, transcript_stats=public_stats, transcript_compacted=compacted, notes=notes)
-    return out
+    steps = chain or model_chain()
+    if not allow_fallback:
+        steps = steps[:1]
+    log: list[str] = []
+    rate_limited_all = True
+    for i, step in enumerate(steps):
+        budget_chars = rubric.GROQ_MAX_TRANSCRIPT_CHARS if step["provider"] == "groq" else rubric.GEMINI_MAX_TRANSCRIPT_CHARS
+        prompt, stats, compacted = build_prompt(segments, budget_chars)
+        n_before = len(log)
+        raw = _try_model(step, prompt, retries=(i == 0), log=log)
+        if raw is not None:
+            out = verify(raw, segments)
+            public_stats = {**stats, "speakers": [
+                {"speaker": "Speaker 1 (likely tutor)" if j == 0 else f"Speaker {j + 1}", "word_share": sp["word_share"]}
+                for j, sp in enumerate(stats.get("speakers", []))]}
+            notes = []
+            if step["tier"] != "primary":
+                notes.append(f"Main model unavailable; scored by fallback {step['model']} "
+                             f"({'; '.join(log[:-1])}).")
+            out.update(model_used=f"{step['model']}", model_id=step["model"], model_tier=step["tier"],
+                       transcript_stats=public_stats, transcript_compacted=compacted, notes=notes, attempts=log)
+            return out
+        if not all("rate limited" in m for m in log[n_before:]):
+            rate_limited_all = False
+    msg = "All judge models failed: " + "; ".join(log)
+    raise RateLimited(msg) if rate_limited_all else JudgeError(msg)

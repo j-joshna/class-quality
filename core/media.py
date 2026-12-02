@@ -28,7 +28,7 @@ def probe(path: Path) -> dict:
               "format=duration:stream=codec_type,width,height,avg_frame_rate",
               "-of", "json", str(path)], timeout=60)
     if r.returncode != 0:
-        raise MediaError("Could not read the file. Is it a valid video?")
+        raise MediaError("Could not read this file: it may be corrupt, incomplete, or not a video. Try re-exporting it as .mp4.")
     info = json.loads(r.stdout or b"{}")
     streams = info.get("streams", [])
     video = next((s for s in streams if s.get("codec_type") == "video"), None)
@@ -38,7 +38,7 @@ def probe(path: Path) -> dict:
     except ValueError:
         duration = 0.0
     if duration <= 0:
-        raise MediaError("Could not determine the recording's duration.")
+        raise MediaError("Could not read the recording's duration: the file may be corrupt or incomplete.")
     return {"duration_s": round(duration, 1), "has_video": video is not None, "has_audio": audio is not None,
             "width": (video or {}).get("width"), "height": (video or {}).get("height")}
 

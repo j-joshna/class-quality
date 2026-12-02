@@ -176,7 +176,7 @@ def assess_setup(frames: list[dict], ref: dict | None, asr_summary: dict | None 
                         continue
                     if float(np.abs(a["tile"]["thumb"] - b["tile"]["thumb"]).mean()) < rubric.FROZEN_DIFF_MAX:
                         frozen[i] = True
-            cam_off = [x or y for x, y in zip(black, frozen)]
+            cam_off = black  # only black/blank tiles count; "frozen" was unreliable (still tutors)
             dark = [(not b) and r["mean"] < rubric.DARK_MEAN_MAX for b, r in zip(black, regions)]
             face_ok = all(r["face"] is not None for r in regions)
             faces = [bool(r["face"]) for r in regions]
@@ -195,11 +195,15 @@ def assess_setup(frames: list[dict], ref: dict | None, asr_summary: dict | None 
                 median_blur=round(float(np.median([r["blur"] for r in regions])), 1),
             )
             if metrics["camera_off_share"] >= rubric.CAMERA_OFF_SEVERE:
-                issues.append({"severity": "severe", "text": f"Camera off or frozen in {metrics['camera_off_share']:.0%} "
-                               "of sampled frames.", "times": _times(frames, cam_off)})
+                issues.append({"severity": "severe", "text": f"Webcam tile black (camera off) in "
+                               f"{metrics['camera_off_share']:.0%} of sampled frames.", "times": _times(frames, cam_off)})
             elif metrics["camera_off_share"] >= rubric.CAMERA_OFF_MODERATE:
-                issues.append({"severity": "moderate", "text": f"Camera off or frozen in {metrics['camera_off_share']:.0%} "
-                               "of sampled frames.", "times": _times(frames, cam_off)})
+                issues.append({"severity": "moderate", "text": f"Webcam tile black (camera off) in "
+                               f"{metrics['camera_off_share']:.0%} of sampled frames.", "times": _times(frames, cam_off)})
+            if metrics["frozen_share"] > 0:
+                issues.append({"severity": "info", "text": f"Webcam image unchanged between keyframes in "
+                               f"{metrics['frozen_share']:.0%} of frames (may be a still tutor; not penalised).",
+                               "times": _times(frames, frozen)})
             if ref is None:
                 metrics["bg_note"] = "No 8x8 background reference file; background not checked."
             else:

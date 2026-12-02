@@ -1,0 +1,30 @@
+{
+ "ed9bc332934ae98a5d04c8417f9e4bb72e3a80c1a6160257143a98d15ee7107b|50488e6233|gemini-3.5-flash": {
+  "scores": {
+   "rapport_intro": 3,
+   "individual_questions": 4,
+   "energy_interaction": 3,
+   "teaching": 5,
+   "conclusion_homework": 1
+  },
+  "model": "gemini-3.5-flash",
+  "judge_s": 39.2,
+  "attempts": [
+   "gemini-3.5-flash: ok in 39 s"
+  ]
+ },
+ "0ee378fdb70b193531973203fca8aa67ab8d2adee4d17612cd3d646746c1bc2e|50488e6233|gemini-3.5-flash": {
+  "scores": {
+   "rapport_intro": 1,
+   "individual_questions": 5,
+   "energy_interaction": 3,
+   "teaching": 5,
+   "conclusion_homework": 5
+  },
+  "model": "gemini-3.5-flash",
+  "judge_s": 53.2,
+  "attempts": [
+   "gemini-3.5-flash: ok in 53 s"
+  ]
+ }
+}

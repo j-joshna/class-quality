@@ -91,9 +91,18 @@ def download_link(url: str, workdir: Path) -> tuple[Path, str, int]:
     dest = workdir / "input.mp4"
     if _DRIVE.search(url):
         import gdown
-        out = gdown.download(url, str(dest), quiet=True, fuzzy=True)
-        if not out or not dest.exists():
-            raise IngestError("Google Drive download failed. Is the file shared as 'Anyone with the link'?")
+        not_shared = ("Google Drive download failed. Share the file as 'Anyone with the link' "
+                      "(Viewer) and paste the share link again.")
+        try:
+            out = gdown.download(url, str(dest), quiet=True, fuzzy=True)
+        except Exception as e:
+            raise IngestError(not_shared) from e
+        if not out or not dest.exists() or dest.stat().st_size == 0:
+            raise IngestError(not_shared)
+        with open(dest, "rb") as f:
+            head = f.read(512).lstrip().lower()
+        if head.startswith((b"<!doctype html", b"<html")):
+            raise IngestError(not_shared)
         size = dest.stat().st_size
         if size > rubric.MAX_DOWNLOAD_BYTES:
             raise IngestError("File is larger than the 600 MB limit.")

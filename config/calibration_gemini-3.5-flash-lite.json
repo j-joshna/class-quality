@@ -1,0 +1,22 @@
+{
+  "thresholds": {
+    "Average": 2.624,
+    "Good": 2.896,
+    "Excellent": 3.494
+  },
+  "weights": {
+    "rapport_intro": 0.278,
+    "individual_questions": 0.222,
+    "energy_interaction": 0.222,
+    "teaching": 0.111,
+    "conclusion_homework": 0.167,
+    "setup": 0.0
+  },
+  "n_samples": 10,
+  "exact": 5,
+  "within_one": 8,
+  "loo_exact": 5,
+  "note": "Re-weighting improved in-sample fit (5\u21926/10) but not leave-one-out (nested 5\u21924/10); kept default weights to avoid overfitting.",
+  "judge_version": "50488e6233",
+  "fitted_at": "2026-12-02 19:15"
+}

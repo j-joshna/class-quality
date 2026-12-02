@@ -1,0 +1,252 @@
+{
+ "36429f5012131d94d2d4afaa2b40cfadae6251c2f15adc3b682361d925045749|d0d452281b": {
+  "scores": {
+   "rapport_intro": 4,
+   "individual_questions": 5,
+   "energy_interaction": 4,
+   "teaching": 4,
+   "conclusion_homework": 3
+  },
+  "model": "Gemini (gemini-3.5-flash-lite)",
+  "judge_s": 7.2
+ },
+ "4691b463eca5aa8d29fa0689735439f10b09f4ebd7a7bac97ffbbd7b91c62580|d0d452281b": {
+  "scores": {
+   "rapport_intro": 3,
+   "individual_questions": 5,
+   "energy_interaction": 3,
+   "teaching": 5,
+   "conclusion_homework": 1
+  },
+  "model": "Gemini (gemini-3.5-flash-lite)",
+  "judge_s": 4.5
+ },
+ "ed9bc332934ae98a5d04c8417f9e4bb72e3a80c1a6160257143a98d15ee7107b|d0d452281b": {
+  "scores": {
+   "rapport_intro": 3,
+   "individual_questions": 5,
+   "energy_interaction": 3,
+   "teaching": 4,
+   "conclusion_homework": 1
+  },
+  "model": "Gemini (gemini-3.5-flash-lite)",
+  "judge_s": 3.4
+ },
+ "0ee378fdb70b193531973203fca8aa67ab8d2adee4d17612cd3d646746c1bc2e|d0d452281b": {
+  "scores": {
+   "rapport_intro": 3,
+   "individual_questions": 5,
+   "energy_interaction": 4,
+   "teaching": 5,
+   "conclusion_homework": 4
+  },
+  "model": "Gemini (gemini-3.5-flash-lite)",
+  "judge_s": 5.2
+ },
+ "a580d4478b9f427a0c6a273d33a74dee3a120c4dc5c10ce3905b936fc0bcd665|d0d452281b": {
+  "scores": {
+   "rapport_intro": 2,
+   "individual_questions": 3,
+   "energy_interaction": 3,
+   "teaching": 5,
+   "conclusion_homework": 1
+  },
+  "model": "Gemini (gemini-3.5-flash-lite)",
+  "judge_s": 4.5
+ },
+ "e60510565173263e20b48946fe73f4c5ab23ff927f582c652067b416692483f4|d0d452281b": {
+  "scores": {
+   "rapport_intro": 3,
+   "individual_questions": 5,
+   "energy_interaction": 3,
+   "teaching": 5,
+   "conclusion_homework": 3
+  },
+  "model": "Gemini (gemini-3.5-flash-lite)",
+  "judge_s": 5.0
+ },
+ "4c19d2c3642afd7cd5bb60c44ace45c6440680f8b16222df32a5ec4750218fdd|d0d452281b": {
+  "scores": {
+   "rapport_intro": 3,
+   "individual_questions": 5,
+   "energy_interaction": 3,
+   "teaching": 5,
+   "conclusion_homework": 1
+  },
+  "model": "Gemini (gemini-3.5-flash-lite)",
+  "judge_s": 4.4
+ },
+ "0e5e66c97ad694498886394f8bfc0820e86542fb34478b59cdd28cd4c99cf2db|d0d452281b": {
+  "scores": {
+   "rapport_intro": 3,
+   "individual_questions": 5,
+   "energy_interaction": 3,
+   "teaching": 5,
+   "conclusion_homework": 1
+  },
+  "model": "Gemini (gemini-3.5-flash-lite)",
+  "judge_s": 4.1
+ },
+ "fd46624a283b449062edd8212f48eece90c7cdf16ca33f23779284286d579b6d|d0d452281b": {
+  "scores": {
+   "rapport_intro": 1,
+   "individual_questions": 5,
+   "energy_interaction": 3,
+   "teaching": 4,
+   "conclusion_homework": 1
+  },
+  "model": "Gemini (gemini-3.5-flash-lite)",
+  "judge_s": 4.1
+ },
+ "1d92c92facc132f56e4fc7bd54c429464b123b45bdf43666e2956524679b49d3|d0d452281b": {
+  "scores": {
+   "rapport_intro": 1,
+   "individual_questions": 5,
+   "energy_interaction": 3,
+   "teaching": 5,
+   "conclusion_homework": 1
+  },
+  "model": "Gemini (gemini-3.5-flash-lite)",
+  "judge_s": 4.3
+ },
+ "36429f5012131d94d2d4afaa2b40cfadae6251c2f15adc3b682361d925045749|50488e6233|gemini-3.5-flash-lite": {
+  "scores": {
+   "rapport_intro": 4,
+   "individual_questions": 4,
+   "energy_interaction": 4,
+   "teaching": 4,
+   "conclusion_homework": 4
+  },
+  "model": "gemini-3.5-flash-lite",
+  "judge_s": 3.7,
+  "attempts": [
+   "gemini-3.5-flash-lite: ok in 3 s"
+  ]
+ },
+ "4691b463eca5aa8d29fa0689735439f10b09f4ebd7a7bac97ffbbd7b91c62580|50488e6233|gemini-3.5-flash-lite": {
+  "scores": {
+   "rapport_intro": 4,
+   "individual_questions": 4,
+   "energy_interaction": 4,
+   "teaching": 5,
+   "conclusion_homework": 3
+  },
+  "model": "gemini-3.5-flash-lite",
+  "judge_s": 4.7,
+  "attempts": [
+   "gemini-3.5-flash-lite: ok in 5 s"
+  ]
+ },
+ "ed9bc332934ae98a5d04c8417f9e4bb72e3a80c1a6160257143a98d15ee7107b|50488e6233|gemini-3.5-flash-lite": {
+  "scores": {
+   "rapport_intro": 1,
+   "individual_questions": 4,
+   "energy_interaction": null,
+   "teaching": 3,
+   "conclusion_homework": 1
+  },
+  "model": "gemini-3.5-flash-lite",
+  "judge_s": 3.7,
+  "attempts": [
+   "gemini-3.5-flash-lite: ok in 4 s"
+  ]
+ },
+ "0ee378fdb70b193531973203fca8aa67ab8d2adee4d17612cd3d646746c1bc2e|50488e6233|gemini-3.5-flash-lite": {
+  "scores": {
+   "rapport_intro": 3,
+   "individual_questions": 4,
+   "energy_interaction": 4,
+   "teaching": 4,
+   "conclusion_homework": 5
+  },
+  "model": "gemini-3.5-flash-lite",
+  "judge_s": 4.5,
+  "attempts": [
+   "gemini-3.5-flash-lite: ok in 4 s"
+  ]
+ },
+ "a580d4478b9f427a0c6a273d33a74dee3a120c4dc5c10ce3905b936fc0bcd665|50488e6233|gemini-3.5-flash-lite": {
+  "scores": {
+   "rapport_intro": 1,
+   "individual_questions": 3,
+   "energy_interaction": 2,
+   "teaching": 3,
+   "conclusion_homework": 1
+  },
+  "model": "gemini-3.5-flash-lite",
+  "judge_s": 4.1,
+  "attempts": [
+   "gemini-3.5-flash-lite: ok in 4 s"
+  ]
+ },
+ "e60510565173263e20b48946fe73f4c5ab23ff927f582c652067b416692483f4|50488e6233|gemini-3.5-flash-lite": {
+  "scores": {
+   "rapport_intro": 3,
+   "individual_questions": 4,
+   "energy_interaction": 3,
+   "teaching": 4,
+   "conclusion_homework": 5
+  },
+  "model": "gemini-3.5-flash-lite",
+  "judge_s": 4.1,
+  "attempts": [
+   "gemini-3.5-flash-lite: ok in 4 s"
+  ]
+ },
+ "4c19d2c3642afd7cd5bb60c44ace45c6440680f8b16222df32a5ec4750218fdd|50488e6233|gemini-3.5-flash-lite": {
+  "scores": {
+   "rapport_intro": 3,
+   "individual_questions": 4,
+   "energy_interaction": 3,
+   "teaching": 3,
+   "conclusion_homework": 1
+  },
+  "model": "gemini-3.5-flash-lite",
+  "judge_s": 4.1,
+  "attempts": [
+   "gemini-3.5-flash-lite: ok in 4 s"
+  ]
+ },
+ "0e5e66c97ad694498886394f8bfc0820e86542fb34478b59cdd28cd4c99cf2db|50488e6233|gemini-3.5-flash-lite": {
+  "scores": {
+   "rapport_intro": 1,
+   "individual_questions": 4,
+   "energy_interaction": 3,
+   "teaching": 3,
+   "conclusion_homework": 1
+  },
+  "model": "gemini-3.5-flash-lite",
+  "judge_s": 3.9,
+  "attempts": [
+   "gemini-3.5-flash-lite: ok in 4 s"
+  ]
+ },
+ "fd46624a283b449062edd8212f48eece90c7cdf16ca33f23779284286d579b6d|50488e6233|gemini-3.5-flash-lite": {
+  "scores": {
+   "rapport_intro": 1,
+   "individual_questions": 4,
+   "energy_interaction": 3,
+   "teaching": 3,
+   "conclusion_homework": 1
+  },
+  "model": "gemini-3.5-flash-lite",
+  "judge_s": 3.7,
+  "attempts": [
+   "gemini-3.5-flash-lite: ok in 4 s"
+  ]
+ },
+ "1d92c92facc132f56e4fc7bd54c429464b123b45bdf43666e2956524679b49d3|50488e6233|gemini-3.5-flash-lite": {
+  "scores": {
+   "rapport_intro": 1,
+   "individual_questions": 4,
+   "energy_interaction": 3,
+   "teaching": 3,
+   "conclusion_homework": 1
+  },
+  "model": "gemini-3.5-flash-lite",
+  "judge_s": 4.1,
+  "attempts": [
+   "gemini-3.5-flash-lite: ok in 4 s"
+  ]
+ }
+}

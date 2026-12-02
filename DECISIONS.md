@@ -5,7 +5,7 @@ Assessor for 8x8 online children's class recordings: classifies a class as **Poo
 ## 1. Labels
 
 - **Weak samples map to Poor.**
-- **Quality-issue is not a label.** It is a **Setup warning** shown beside the label (reviewers treat it as a setup problem, not a teaching problem). It lowers the label by at most one tier (§5). Both Quality-issue samples must trigger the warning.
+- **Quality-issue is not a label.** It is a **Setup warning** shown beside the label (reviewers treat it as a setup problem, not a teaching problem). **Setup is advisory** (§5): it sets criterion 6 and shows warnings but never changes the label tier, because frame checks were too noisy on the samples.
 - **The LLM never chooses the label.** It scores criteria with quoted evidence; code computes the label.
 - If no teaching criterion can be scored (e.g. transcription rate limited), the label comes from setup only, is **capped at Average**, and confidence is **Low**.
 
@@ -26,11 +26,11 @@ Criteria 1–5 are scored by the LLM from the transcript; criterion 6 is compute
 | # | Criterion | Key anchors | Weight |
 |---|---|---|---|
 | 1 | Rapport & introduction | 1 straight into content · 2 bare "hello <name>" · 3 brief check-in, **or new joiners not asked to introduce themselves (cap)** · 4–5 personal conversation beyond greetings **and** new joiners introduce themselves | 25% |
-| 2 | Individual questions | 1 group only · 3 a few named · 5 most children, repeatedly | 20% |
+| 2 | Individual questions | 3 names in turn during a drill · 5 **only** if most present students are questioned repeatedly **and** answers are followed up | 20% |
 | 3 | Energy & pleasant interaction | **Routine praise is not energy.** 3 polite but flat · 4–5 sustained enthusiasm, humour, laughter, celebration, varied tone | 20% |
-| 4 | Teaching | 1 lectures · 3 explains with checks · 5 activities, checks each child | 10% |
+| 4 | Teaching | 3 a single video/puzzle sequence · 5 **only** with explicit checks for understanding **plus** varied activities | 10% |
 | 5 | Conclusion & homework | 1 abrupt end · 3 recap or homework · 5 recap, homework, goodbye | 15% |
-| 6 | Camera, background & lighting | Local metrics (§5) | 10% |
+| 6 | Camera, background & lighting | Local metrics (§5) | 0 (display only) |
 
 - Rapport, energy and homework carry the most weight because they separated the tiers in the reviewers' feedback; individual questioning appears even in Average and Weak classes.
 - **A 5 needs at least two verified positive quotes; otherwise it is capped at 4** (enforced in code).
@@ -38,12 +38,14 @@ Criteria 1–5 are scored by the LLM from the transcript; criterion 6 is compute
 
 **Missing evidence:** a criterion with no matched quote is **N/A, never 1**. Weights are renormalised over scored criteria. Two or more teaching criteria N/A → confidence Low; one → Medium. A score within 0.1 of a label boundary lowers confidence one level.
 
-**Label thresholds** (weighted mean, tuned in calibration): Excellent ≥ 4.2 · Good ≥ 3.5 · Average ≥ 2.7 · else Poor.
+**Label thresholds:** fitted by `calibrate.py` as midpoints between tier means of the weighted score (defaults 4.2 / 3.5 / 2.7). Weights are re-searched on cached scores only if exact match is below 8/10, and adopted only if leave-one-out accuracy improves. Saved in `config/calibration.json`.
 
 ## 4. Judge
 
-- Gemini (`gemini-2.5-flash`) via the OpenAI-compatible endpoint, `temperature=0`, `reasoning_effort="low"`, `max_tokens=4000`, JSON schema output. Target < 45 s. If Gemini rejects an option, the call retries without it.
-- Gemini rate limited or failing → Groq `llama-3.3-70b-versatile` with a shortened transcript (first and last 8 min whole, question turns from the middle).
+- Main judge `gemini-3.5-flash` (OpenAI-compatible endpoint, `temperature=0`, `reasoning_effort="low"`, `max_tokens=4000`, JSON schema). On 503/5xx/timeout: 2 retries after 10 s and 30 s, all within a **90 s budget**; then `gemini-3.5-flash-lite`, then Groq `openai/gpt-oss-120b` (shortened transcript), each one attempt of at most 45 s. A 429 falls back immediately.
+- Cut-offs are calibrated per model; the app loads the file for the model that scored the class (lite file + a note if none exists). Only main-model results are cached; calibration never caches failed or fallback results.
+- If no teaching criterion is scored, the app shows **"Teaching not assessed — try again"** instead of a label, and caches nothing.
+- Lite-model calibration gave 3/10 exact: individual questions and teaching saturated at 4–5, energy stuck at 3–4. Anchors were tightened (table above) and the main model switched to the full flash model.
 - **Privacy:** summary, rationale, explanations and recommendations refer to "the tutor" and "a student". Names may appear only inside verbatim quotes. Enforced twice: in the prompt, and by replacing transcript speaker names in all non-quote text.
 - **Quote verification:** NFC normalisation, case-folding, punctuation and zero-width characters removed; character-trigram coverage over windows of up to three lines; thresholds 0.80 (Latin script) and **0.60 (Malayalam)**; short quotes must be within 120 s of the claimed time. Timestamps are corrected to the matched line; unmatched quotes are dropped and listed under Details.
 
@@ -54,18 +56,20 @@ Criteria 1–5 are scored by the LLM from the transcript; criterion 6 is compute
 1. Each keyframe is decoded at native resolution into memory. The tile is cropped at native resolution; the full frame is downscaled to 640 px as a fallback.
 2. **Tile mode** if at least 20% of frames show a face or the 8x8 background in the tile. Otherwise **full-frame mode**. If the full frame is also unclear → setup **not assessed**, no penalty.
 3. **Background:** hue/saturation histogram of the tile's outer ring compared to a reference built from tutor tiles in the Excellent/Good samples (`scripts/build_bg_reference.py`; numbers only). Share of frames matching ≈ "tutor on camera with branded background".
-4. **Camera off** = tile black, or frozen (two *distinct* keyframes with near-identical pixels; tile mode only). A face is supporting evidence only (it may be a child).
+4. **Camera off** = tile black only. "Frozen" (identical distinct keyframes) flagged good classes because still tutors look frozen, so it is an info note only. A face is supporting evidence only (it may be a child).
+
+**Finding from the reference table:** camera-off/frozen flagged good/B435 67%, excellent/B491 30%, average/B516 53% as severe; background share separated B392 (43%) from Excellent/Good (80–100%) but weak/B482 ("kept background") scored 23%; face 0% correctly flagged B441. **Decision: setup is advisory** (criterion 6 at 10% + warnings, no tier change).
 
 | Rule | Result |
 |---|---|
-| Camera off/frozen ≥ 25% of frames, or audio unintelligible in ≥ 40% of chunks | **Severe** → label drops one tier |
-| Camera off/frozen 10–25% | Moderate |
-| 8x8 background in < 15% of frames | Moderate (**never severe on its own**) |
+| Black tile ≥ 25% of frames, or audio unintelligible in ≥ 40% of chunks | Severe warning (score 1) |
+| Black tile 10–25% | Moderate |
+| 8x8 background in < 50% of frames | Moderate (**never severe on its own**) |
 | Background visible but no face in > 60% of those frames | Moderate (tutor out of frame) |
 | Dim in > 50% of frames | Moderate (reviewers call lighting a setup tip, so never severe) |
 | Audio/video problems mentioned ≥ 3 times in the transcript | Moderate |
 
-Moderate → label cannot be Excellent. Setup score: severe 1, one moderate 3, two or more moderate 2, ok 5 (4 if background seen in less than half the frames). All thresholds are in `core/rubric.py` and checked against the samples with the reference script.
+Warnings never change the label tier. Setup score: severe 1, one moderate 3, two or more moderate 2, ok 5 (4 if background seen in less than half the frames). All thresholds are in `core/rubric.py` and checked against the samples with the reference script.
 
 ## 6. Transcription
 
@@ -124,7 +128,7 @@ a. ✅ .vtt parse + judge + scoring + results page
 b. ✅ Ingest, hash, cache
 c. ✅ Audio extraction + Groq Whisper
 d. ✅ Keyframes, tile crop, background reference, setup rules
-e. Calibration on cached scores (thresholds only, no extra API calls); then the two demo classes **once** as a held-out check, with no tuning afterwards
+e. ✅ `calibrate.py`: calibration on cached scores (thresholds only, no extra API calls); then the two demo classes **once** as a held-out check, with no tuning afterwards
 
 **After calibration only:** mask children's names (Child_1, Child_2…) before the Gemini call; re-run low-confidence chunks with `whisper-large-v3`.
 
