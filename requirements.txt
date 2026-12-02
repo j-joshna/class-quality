@@ -1,0 +1,9 @@
+streamlit
+openai
+groq
+numpy
+opencv-python-headless<5
+faster-whisper
+webvtt-py
+requests
+gdown
