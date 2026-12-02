@@ -1,0 +1,53 @@
+{
+  "type": "object",
+  "properties": {
+    "detected_languages": {
+      "type": "array",
+      "items": {"type": "string"},
+      "description": "Languages spoken in the class, e.g. [\"English\", \"Malayalam\"]."
+    },
+    "teacher_identification": {
+      "type": "string",
+      "description": "Who the tutor is in the transcript (speaker label or description)."
+    },
+    "summary": {
+      "type": "string",
+      "description": "Two or three sentences describing this specific class."
+    },
+    "criteria": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "enum": ["rapport_intro", "individual_questions", "energy_interaction", "teaching", "conclusion_homework"]
+          },
+          "score": {
+            "type": "integer",
+            "description": "1-5 using the rubric anchors; 0 only if the transcript cannot support a judgement."
+          },
+          "na_reason": {"type": "string", "description": "Why score is 0; empty string otherwise."},
+          "rationale": {"type": "string"},
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "timestamp": {"type": "string", "description": "MM:SS or H:MM:SS of the quoted line."},
+                "quote": {"type": "string", "description": "Exact text from the transcript, original language and script."},
+                "quote_language": {"type": "string"},
+                "english_explanation": {"type": "string"},
+                "polarity": {"type": "string", "enum": ["positive", "negative"]}
+              },
+              "required": ["timestamp", "quote", "quote_language", "english_explanation", "polarity"]
+            }
+          }
+        },
+        "required": ["id", "score", "na_reason", "rationale", "evidence"]
+      }
+    },
+    "recommendations": {"type": "array", "items": {"type": "string"}}
+  },
+  "required": ["detected_languages", "teacher_identification", "summary", "criteria", "recommendations"]
+}
